@@ -1,0 +1,4 @@
+node_modules/
+.ocnext-state.json
+.last-upload.json
+*.log

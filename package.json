@@ -1,0 +1,22 @@
+{
+  "name": "ocnext-js",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OldChat Next /v3 协议客户端（Noise NK + 批量 RPC + 加密 WS）",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "selftest": "node test/selftest.ts",
+    "handshake": "node src/cli/probe.ts handshake",
+    "login": "node src/cli/probe.ts login",
+    "read": "node src/cli/probe.ts read",
+    "ws": "node src/cli/probe.ts ws",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}
