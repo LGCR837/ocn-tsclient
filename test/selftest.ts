@@ -4,6 +4,7 @@ import {
   buildIdentity, isNumericUid, isSameUser, isUidCode, matchesIdentity, userTargetParam, IdentityIndex,
 } from '../src/models/identity.ts';
 import { parseHistory } from '../src/models/message.ts';
+import { M, WRITE_METHODS } from '../src/api/methods.ts';
 
 const HASH = 32;
 
@@ -127,8 +128,14 @@ const hist = parseHistory({
 }, 'direct', '5', '1001', 'USR-A1B2C3');
 if (hist[0]?.isMine || !hist[1]?.isMine) throw new Error('parseHistory dual-track isMine failed');
 
+if (Object.keys(M).length !== 122) throw new Error(`method table must be 122, got ${Object.keys(M).length}`);
+if (!WRITE_METHODS.has(M.courtVote) || !WRITE_METHODS.has(M.courtCreate)) throw new Error('court write methods must be gated');
+if (WRITE_METHODS.has(M.courtCases) || WRITE_METHODS.has(M.courtDetail)) throw new Error('court read methods must stay open');
+if ('reportClaim' in M || 'reportRelease' in M) throw new Error('retired report methods must be gone');
+
 console.log('selftest ok');
 console.log('  identity ok');
+console.log('  methods ok');
 console.log('  c2s', res.c2sKey.toString('hex'));
 console.log('  s2c', res.s2cKey.toString('hex'));
 console.log('  h  ', res.handshakeHash.toString('hex'));
