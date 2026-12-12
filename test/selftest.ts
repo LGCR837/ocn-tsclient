@@ -128,10 +128,11 @@ const hist = parseHistory({
 }, 'direct', '5', '1001', 'USR-A1B2C3');
 if (hist[0]?.isMine || !hist[1]?.isMine) throw new Error('parseHistory dual-track isMine failed');
 
-if (Object.keys(M).length !== 122) throw new Error(`method table must be 122, got ${Object.keys(M).length}`);
+if (Object.keys(M).length !== 123) throw new Error(`method table must be 123, got ${Object.keys(M).length}`);
 if (!WRITE_METHODS.has(M.courtVote) || !WRITE_METHODS.has(M.courtCreate)) throw new Error('court write methods must be gated');
 if (WRITE_METHODS.has(M.courtCases) || WRITE_METHODS.has(M.courtDetail)) throw new Error('court read methods must stay open');
 if ('reportClaim' in M || 'reportRelease' in M) throw new Error('retired report methods must be gone');
+if (M.usersUpdateUid !== 'users.updateUid' || !WRITE_METHODS.has(M.usersUpdateUid)) throw new Error('users.updateUid must be gated');
 
 console.log('selftest ok');
 console.log('  identity ok');

@@ -1,6 +1,6 @@
 # ocnext-js
 
-> 基线：OldChat Next 1.1.7-dev1（10162）。
+> 基线：OldChat Next 1.1.7-dev5（10166）。
 
 OldChat Next（旧聊 v3）协议客户端，Node 22+ / TypeScript，零运行时依赖。最初按 `ocnext-1.0.16-dev` 逐字节对齐，之后随官方版本持续同步协议指纹与方法表。
 
@@ -12,7 +12,7 @@ OldChat Next（旧聊 v3）协议客户端，Node 22+ / TypeScript，零运行�
 - WS 加密推送（hello / ping / typing / state，`hello_ok` / `upd` / `chat` / `msg` / `msg_delete` / `msg_edit` / `presence` / `presence_batch` / `read_outbox`）
 - WS 重连对齐官方语义：退避 1s→30s 且在 `hello_ok` 才归零、连续两次未握手即丢会话、hello 5s 超时、代数过滤旧 socket
 - 会话持久化（session_id / 票据 / 收发密钥），进程重启走 ticket resume
-- 122 个方法名常量表（对齐 1.1.7-dev1，含 court.* 公开法庭），写操作默认硬禁用
+- 123 个方法名常量表（对齐 1.1.7-dev5，含 court.* 公开法庭与 users.updateUid），写操作默认硬禁用
 - 消息完整建模：v3 消息体、8 种类型码（含名片 7 与小程序卡片 8）、引用回复、合并转发 V1、语音/红包/文件 body、小程序卡片解析与序列化
 - 媒体：`ocmedia://` 引用解析与签名缓存、`media.getUrls` 兜底线路、上传全链路（秒传 + 直传 + 512KiB 分片代理降级）
 
