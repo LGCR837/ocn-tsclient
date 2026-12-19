@@ -5,6 +5,8 @@ import {
 } from '../src/models/identity.ts';
 import { parseHistory } from '../src/models/message.ts';
 import { M, WRITE_METHODS } from '../src/api/methods.ts';
+import { RpcClient } from '../src/api/rpc.ts';
+import { NoiseSession } from '../src/api/session.ts';
 
 const HASH = 32;
 
@@ -133,6 +135,53 @@ if (!WRITE_METHODS.has(M.courtVote) || !WRITE_METHODS.has(M.courtCreate)) throw 
 if (WRITE_METHODS.has(M.courtCases) || WRITE_METHODS.has(M.courtDetail)) throw new Error('court read methods must stay open');
 if ('reportClaim' in M || 'reportRelease' in M) throw new Error('retired report methods must be gone');
 if (M.usersUpdateUid !== 'users.updateUid' || !WRITE_METHODS.has(M.usersUpdateUid)) throw new Error('users.updateUid must be gated');
+
+async function tunnelTest(): Promise<void> {
+  const check = (bad: boolean, msg: string): void => { if (bad) throw new Error(msg); };
+  const client = new RpcClient(new NoiseSession('http://127.0.0.1:9'));
+  const counter = { n: 0 };
+  client.tunnel = {
+    isActive: (h) => h === 'http://127.0.0.1:9',
+    execute: async (calls) => {
+      counter.n += 1;
+      return { results: calls.map((c) => ({ id: c.id, ok: true, r: { via: 'ws' }, err: '' })) };
+    },
+  };
+  const calls = [{ id: 1, m: 'users.me', p: {} }];
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new Error('HTTP_BLOCKED');
+  }) as typeof fetch;
+  try {
+    const fallback = await client.callBatch(calls, false);
+    check(!fallback[0]?.ok || fallback[0].r.via !== 'ws', 'tunnel fallback failed');
+    check(counter.n !== 1, 'tunnel fallback not used');
+
+    const prefer = await client.callBatch(calls, false);
+    check(prefer[0]?.r.via !== 'ws' || counter.n !== 2, 'tunnel prefer window failed');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  const big = [{ id: 1, m: 'users.me', p: { blob: 'x'.repeat(262145) } }];
+  globalThis.fetch = (async () => {
+    throw new Error('HTTP_BLOCKED');
+  }) as typeof fetch;
+  try {
+    let rejected = false;
+    try {
+      await client.callBatch(big, false);
+    } catch {
+      rejected = true;
+    }
+    check(!rejected || counter.n !== 2, 'oversized batch must not tunnel');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  console.log('  tunnel ok');
+}
+await tunnelTest();
 
 console.log('selftest ok');
 console.log('  identity ok');

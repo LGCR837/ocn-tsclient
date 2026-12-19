@@ -214,6 +214,10 @@ export class OcNextClient {
       },
     });
     this.wsTransport = transport;
+    this.rpc.tunnel = {
+      isActive: (baseHost) => transport.isReady && (!baseHost || baseHost.toLowerCase() === this.session.baseHost.toLowerCase()),
+      execute: (calls, token) => transport.rpcOverWs(calls, token),
+    };
     await transport.connect();
     return transport;
   }
@@ -221,6 +225,7 @@ export class OcNextClient {
   closeWs(): void {
     this.wsTransport?.close();
     this.wsTransport = null;
+    this.rpc.tunnel = null;
   }
 
   private loadState(): void {

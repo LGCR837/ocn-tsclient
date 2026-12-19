@@ -41,6 +41,8 @@ export class WsTransport {
   private helloFailStreak = 0;
   private lastError = '';
   private readyWaiter: { gen: number; resolve: () => void; reject: (e: Error) => void } | null = null;
+  private rpcSeq = 0;
+  private readonly pendingRpcs = new Map<string, { resolve: (v: Record<string, unknown> | null) => void; timer: NodeJS.Timeout }>();
 
   constructor(session: NoiseSession, opts: WsOptions) {
     this.session = session;
@@ -144,6 +146,17 @@ export class WsTransport {
       const plain = this.session.decryptServerFrame(Buffer.from(data as ArrayBuffer));
       const parsed = JSON.parse(plain.toString('utf8')) as WsEvent;
 
+      if (parsed.type === 'rpc_resp') {
+        const reqId = String(parsed.req_id ?? '');
+        const waiter = this.pendingRpcs.get(reqId);
+        if (waiter) {
+          this.pendingRpcs.delete(reqId);
+          clearTimeout(waiter.timer);
+          const payload = parsed.payload;
+          waiter.resolve(payload && typeof payload === 'object' ? payload as Record<string, unknown> : {});
+        }
+        return;
+      }
       if (parsed.type === 'hello_ok') {
         if (gen !== this.generation) return;
         this.clearHelloTimer();
@@ -223,6 +236,7 @@ export class WsTransport {
     this.connected = false;
     this.ws = null;
     this.stopTimers();
+    this.failPendingRpcs();
 
     const w = this.readyWaiter;
     if (w && w.gen === gen) {
@@ -261,6 +275,47 @@ export class WsTransport {
     this.ws.send(frame);
   }
 
+  get isReady(): boolean {
+    return this.connected;
+  }
+
+  async rpcOverWs(
+    calls: Array<{ id: number; m: string; p: Record<string, unknown> }>,
+    token: string,
+    timeoutMs = 30000,
+  ): Promise<Record<string, unknown> | null> {
+    if (!this.connected || !this.ws || this.ws.readyState !== WebSocket.OPEN) return null;
+    if (!calls.length) return null;
+    const reqId = `r${++this.rpcSeq}`;
+    const payload: Record<string, unknown> = { type: 'rpc', req_id: reqId, calls };
+    if (token) payload.token = token;
+    return new Promise<Record<string, unknown> | null>((resolve) => {
+      const ms = Math.max(3000, Math.min(30000, timeoutMs));
+      const timer = setTimeout(() => {
+        this.pendingRpcs.delete(reqId);
+        resolve(null);
+      }, ms);
+      timer.unref?.();
+      this.pendingRpcs.set(reqId, { resolve, timer });
+      void this.sendJson(payload).catch(() => {
+        const waiter = this.pendingRpcs.get(reqId);
+        if (waiter) {
+          this.pendingRpcs.delete(reqId);
+          clearTimeout(waiter.timer);
+          waiter.resolve(null);
+        }
+      });
+    });
+  }
+
+  private failPendingRpcs(): void {
+    for (const [id, waiter] of this.pendingRpcs) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(null);
+      this.pendingRpcs.delete(id);
+    }
+  }
+
   async typing(chatId: number): Promise<void> {
     return this.sendJson({ type: 'typing', chat_id: chatId });
   }
@@ -273,6 +328,7 @@ export class WsTransport {
     this.desired = false;
     this.generation += 1;
     this.stopTimers();
+    this.failPendingRpcs();
     if (this.reopenTimer) clearTimeout(this.reopenTimer);
     this.reopenTimer = null;
     this.connected = false;

@@ -47,19 +47,65 @@ export class RpcError extends Error {
   }
 }
 
+export interface RpcTunnel {
+  isActive(baseHost: string): boolean;
+  execute(calls: RpcCall[], token: string): Promise<Record<string, unknown> | null>;
+}
+
+const MAX_TUNNEL_BYTES = 262144;
+const TUNNEL_PREFER_MS = 60000;
+
 export class RpcClient {
   readonly session: NoiseSession;
   token = '';
   readonly baseHost: string;
   private nextId = 1;
+  tunnel: RpcTunnel | null = null;
+  private preferWsUntilMs = 0;
 
   constructor(session: NoiseSession) {
     this.session = session;
     this.baseHost = session.baseHost;
   }
 
-  callBatch(calls: RpcCall[], withToken: boolean): Promise<RpcItemResult[]> {
-    return this.callBatchInternal(calls, withToken, 0);
+  private canTunnel(body: Record<string, unknown>): boolean {
+    return this.tunnel !== null
+      && JSON.stringify(body).length <= MAX_TUNNEL_BYTES
+      && this.tunnel.isActive(this.baseHost);
+  }
+
+  private parseResults(json: Record<string, unknown>): RpcItemResult[] {
+    const results = (json.results ?? []) as RpcItemResult[];
+    return results.map((it) => ({
+      id: it.id ?? 0,
+      ok: !!it.ok,
+      r: it.r ?? {},
+      err: it.err ?? '',
+    }));
+  }
+
+  async callBatch(calls: RpcCall[], withToken: boolean): Promise<RpcItemResult[]> {
+    const body: Record<string, unknown> = { calls: calls.map((c) => ({ id: c.id, m: c.m, p: c.p ?? {} })) };
+    if (this.canTunnel(body) && Date.now() < this.preferWsUntilMs) {
+      const payload = await this.tunnel!.execute(calls, withToken ? this.token : '');
+      if (payload) return this.parseResults(payload);
+      this.preferWsUntilMs = 0;
+    }
+    try {
+      const results = await this.callBatchInternal(calls, withToken, 0);
+      this.preferWsUntilMs = 0;
+      return results;
+    } catch (err) {
+      const body: Record<string, unknown> = { calls: calls.map((c) => ({ id: c.id, m: c.m, p: c.p ?? {} })) };
+      if (this.canTunnel(body)) {
+        const payload = await this.tunnel!.execute(calls, withToken ? this.token : '');
+        if (payload) {
+          this.preferWsUntilMs = Date.now() + TUNNEL_PREFER_MS;
+          return this.parseResults(payload);
+        }
+      }
+      throw err;
+    }
   }
 
   private async callBatchInternal(calls: RpcCall[], withToken: boolean, attempt: number): Promise<RpcItemResult[]> {
